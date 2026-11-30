@@ -10,6 +10,15 @@ public class RequirementPageVO {
     private List<RequirementListVO> list;
     private long total;
     private List<RequirementStatusCountVO> statusCounts;
+    private int maxScreenshotCount;
+
+    public int getMaxScreenshotCount() {
+        return maxScreenshotCount;
+    }
+
+    public void setMaxScreenshotCount(int maxScreenshotCount) {
+        this.maxScreenshotCount = maxScreenshotCount;
+    }
 
     public List<RequirementListVO> getList() {
         return list;

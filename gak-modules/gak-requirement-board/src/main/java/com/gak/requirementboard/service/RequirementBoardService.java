@@ -1,7 +1,12 @@
 package com.gak.requirementboard.service;
 
+import static com.gak.attachment.constant.AttachmentConstants.BUSINESS_REQUIREMENT_ITEM;
+import static com.gak.attachment.constant.AttachmentConstants.USAGE_IMAGE;
+
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import com.gak.attachment.service.AttachmentService;
+import com.gak.attachment.vo.AttachmentVO;
 import com.gak.framework.exception.BusinessException;
 import com.gak.requirementboard.domain.Requirement;
 import com.gak.requirementboard.domain.RequirementProgressLog;
@@ -51,21 +56,25 @@ public class RequirementBoardService {
     private static final String BUG_PENDING_REVIEW_REMARK = "提交Bug";
     private static final String REQUIREMENT_NOT_FOUND_MESSAGE = "反馈不存在或已删除";
     private static final String UNKNOWN_USER_NAME = "未知用户";
+    private static final int MAX_SCREENSHOT_COUNT = 9;
     private static final Map<String, String> SYSTEM_APPLICATIONS = buildSystemApplications();
 
     private final RequirementMapper requirementMapper;
     private final RequirementProgressLogMapper requirementProgressLogMapper;
     private final RequirementAppMapper requirementAppMapper;
     private final UserMapper userMapper;
+    private final AttachmentService attachmentService;
 
     public RequirementBoardService(RequirementMapper requirementMapper,
                                    RequirementProgressLogMapper requirementProgressLogMapper,
                                    RequirementAppMapper requirementAppMapper,
-                                   UserMapper userMapper) {
+                                   UserMapper userMapper,
+                                   AttachmentService attachmentService) {
         this.requirementMapper = requirementMapper;
         this.requirementProgressLogMapper = requirementProgressLogMapper;
         this.requirementAppMapper = requirementAppMapper;
         this.userMapper = userMapper;
+        this.attachmentService = attachmentService;
     }
 
     /**
@@ -110,6 +119,7 @@ public class RequirementBoardService {
         result.setList(toListVOs(pageRequirements, creatorNameMap));
         result.setTotal(total);
         result.setStatusCounts(buildStatusCounts());
+        result.setMaxScreenshotCount(MAX_SCREENSHOT_COUNT);
         return result;
     }
 
@@ -142,6 +152,7 @@ public class RequirementBoardService {
 
         RequirementDetailVO detail = toDetailVO(requirement, userNameMap);
         detail.setProgressLogs(toProgressLogVOs(progressLogs, userNameMap));
+        detail.setAttachments(attachmentService.listBusinessAttachments(BUSINESS_REQUIREMENT_ITEM, id, USAGE_IMAGE));
         return detail;
     }
 
@@ -176,6 +187,9 @@ public class RequirementBoardService {
         Map<Long, String> userNameMap = loadUserNameMap(List.of(currentUserId));
         RequirementDetailVO detail = toDetailVO(requirement, userNameMap);
         detail.setProgressLogs(toProgressLogVOs(List.of(progressLog), userNameMap));
+        if (request.getAttachmentIds() != null && !request.getAttachmentIds().isEmpty()) {
+            detail.setAttachments(syncScreenshots(currentUserId, requirement.getId(), request.getAttachmentIds()));
+        }
         return detail;
     }
 
@@ -192,6 +206,10 @@ public class RequirementBoardService {
         updateRequirementOrThrow(id, request.getVersion(), null, app, normalizeRequiredType(request.getType()),
                 trimRequired(request.getTitle(), "标题不能为空"), trimToNull(request.getDescription()),
                 normalizeRequiredPriority(request.getPriority()), now);
+        // 旧客户端省略该字段时保留截图，显式提交空列表才清空。
+        if (request.getAttachmentIds() != null) {
+            syncScreenshots(currentUserId, id, request.getAttachmentIds());
+        }
         return getDetail(currentUserId, id);
     }
 
@@ -239,6 +257,12 @@ public class RequirementBoardService {
         if (requirementMapper.delete(wrapper) == 0) {
             throw new BusinessException("REQUIREMENT_VERSION_CONFLICT", "反馈已被其他用户更新，请刷新后重试");
         }
+        attachmentService.deleteByBusiness(BUSINESS_REQUIREMENT_ITEM, id);
+    }
+
+    private List<AttachmentVO> syncScreenshots(Long currentUserId, Long id, List<Long> attachmentIds) {
+        return attachmentService.syncBusinessAttachments(
+                currentUserId, BUSINESS_REQUIREMENT_ITEM, id, USAGE_IMAGE, attachmentIds, MAX_SCREENSHOT_COUNT);
     }
 
     /**

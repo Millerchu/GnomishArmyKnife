@@ -1,7 +1,9 @@
 package com.gak.requirementboard.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 
 /**
  * 创建共享需求请求。
@@ -26,6 +28,16 @@ public class CreateRequirementRequest {
     @NotBlank(message = "优先级不能为空")
     @Size(max = 16, message = "优先级长度不能超过 16")
     private String priority;
+
+    private List<@Positive Long> attachmentIds;
+
+    public List<Long> getAttachmentIds() {
+        return attachmentIds;
+    }
+
+    public void setAttachmentIds(List<Long> attachmentIds) {
+        this.attachmentIds = attachmentIds;
+    }
 
     public String getAppCode() {
         return appCode;

@@ -1,5 +1,10 @@
 package com.gak.requirementboard.service;
 
+import static com.gak.attachment.constant.AttachmentConstants.BUSINESS_REQUIREMENT_ITEM;
+import static com.gak.attachment.constant.AttachmentConstants.USAGE_IMAGE;
+
+import com.gak.attachment.service.AttachmentService;
+import com.gak.attachment.vo.AttachmentVO;
 import org.springframework.web.server.ResponseStatusException;
 import com.gak.framework.exception.BusinessException;
 import com.gak.requirementboard.domain.Requirement;
@@ -12,6 +17,7 @@ import com.gak.requirementboard.mapper.RequirementAppMapper;
 import com.gak.requirementboard.mapper.RequirementMapper;
 import com.gak.requirementboard.mapper.RequirementProgressLogMapper;
 import com.gak.requirementboard.vo.RequirementAppOptionVO;
+import com.gak.requirementboard.vo.RequirementDetailVO;
 import com.gak.requirementboard.vo.RequirementPageVO;
 import com.gak.user.domain.user.User;
 import com.gak.user.mapper.user.UserMapper;
@@ -27,9 +33,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -46,6 +55,9 @@ class RequirementBoardServiceTest {
 
     @Mock
     private UserMapper userMapper;
+
+    @Mock
+    private AttachmentService attachmentService;
 
     @InjectMocks
     private RequirementBoardService requirementBoardService;
@@ -68,8 +80,14 @@ class RequirementBoardServiceTest {
         request.setTitle("支持导出需求列表");
         request.setDescription("希望能按状态导出当前看板。");
         request.setPriority("HIGH");
+        List<Long> attachmentIds = List.of(1994671264488833025L);
+        request.setAttachmentIds(attachmentIds);
+        AttachmentVO screenshot = new AttachmentVO();
+        screenshot.setId(attachmentIds.getFirst());
+        when(attachmentService.syncBusinessAttachments(1L, BUSINESS_REQUIREMENT_ITEM, 100L,
+                USAGE_IMAGE, attachmentIds, 9)).thenReturn(List.of(screenshot));
 
-        requirementBoardService.create(1L, request);
+        RequirementDetailVO detail = requirementBoardService.create(1L, request);
 
         ArgumentCaptor<Requirement> requirementCaptor = ArgumentCaptor.forClass(Requirement.class);
         ArgumentCaptor<RequirementProgressLog> logCaptor = ArgumentCaptor.forClass(RequirementProgressLog.class);
@@ -83,6 +101,7 @@ class RequirementBoardServiceTest {
         assertEquals(1L, requirementCaptor.getValue().getVersion());
         assertEquals("提交Bug", logCaptor.getValue().getRemark());
         assertEquals("PENDING_REVIEW", logCaptor.getValue().getStatus());
+        assertEquals(List.of(screenshot), detail.getAttachments());
     }
 
     @Test
@@ -127,6 +146,7 @@ class RequirementBoardServiceTest {
 
         assertEquals("REQUIREMENT_EDIT_FORBIDDEN", exception.getCode());
         verify(requirementMapper, never()).update(any(Requirement.class), any());
+        verifyNoInteractions(attachmentService);
     }
 
     @Test
@@ -148,7 +168,12 @@ class RequirementBoardServiceTest {
         request.setPriority("LOW");
         request.setVersion(1L);
 
-        requirementBoardService.updateContent(1L, 100L, request);
+        AttachmentVO screenshot = new AttachmentVO();
+        screenshot.setId(501L);
+        when(attachmentService.listBusinessAttachments(BUSINESS_REQUIREMENT_ITEM, 100L, USAGE_IMAGE))
+                .thenReturn(List.of(screenshot), List.of());
+
+        RequirementDetailVO detail = requirementBoardService.updateContent(1L, 100L, request);
 
         ArgumentCaptor<Requirement> captor = ArgumentCaptor.forClass(Requirement.class);
         verify(requirementMapper).update(captor.capture(), any());
@@ -158,6 +183,15 @@ class RequirementBoardServiceTest {
         assertEquals("REQUIREMENT", captor.getValue().getType());
         assertEquals("LOW", captor.getValue().getPriority());
         assertEquals(2L, captor.getValue().getVersion());
+        assertEquals(List.of(screenshot), detail.getAttachments());
+        verify(attachmentService, never()).syncBusinessAttachments(any(), any(), any(), any(), any(), anyInt());
+
+        request.setAttachmentIds(List.of());
+        RequirementDetailVO cleared = requirementBoardService.updateContent(1L, 100L, request);
+
+        verify(attachmentService).syncBusinessAttachments(1L, BUSINESS_REQUIREMENT_ITEM, 100L,
+                USAGE_IMAGE, List.of(), 9);
+        assertEquals(List.of(), cleared.getAttachments());
     }
 
     @Test
@@ -319,7 +353,22 @@ class RequirementBoardServiceTest {
 
         when(userMapper.selectById(3L)).thenReturn(buildUser(3L, "管理员", "ADMIN"));
         requirementBoardService.delete(3L, 100L, 1L);
-        verify(requirementMapper, org.mockito.Mockito.times(2)).delete(any());
+        verify(requirementMapper, times(2)).delete(any());
+        verify(attachmentService, times(2)).deleteByBusiness(BUSINESS_REQUIREMENT_ITEM, 100L);
+    }
+
+    @Test
+    void deleteShouldKeepAttachmentsWhenVersionCheckFails() {
+        when(requirementMapper.selectById(100L)).thenReturn(
+                buildRequirement(100L, 1L, "待处理需求", "PENDING_REVIEW", 2L));
+        when(userMapper.selectById(1L)).thenReturn(buildUser(1L, "提交者", "USER"));
+        when(requirementMapper.delete(any())).thenReturn(0);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> requirementBoardService.delete(1L, 100L, 1L));
+
+        assertEquals("REQUIREMENT_VERSION_CONFLICT", exception.getCode());
+        verifyNoInteractions(attachmentService);
     }
 
     @Test
@@ -344,6 +393,7 @@ class RequirementBoardServiceTest {
         assertEquals(2L, result.getTotal());
         assertEquals(2, result.getList().size());
         assertEquals(5, result.getStatusCounts().size());
+        assertEquals(9, result.getMaxScreenshotCount());
         assertEquals("协作者", result.getList().get(0).getCreatorName());
         assertEquals("REQUIREMENT", result.getList().get(0).getType());
     }

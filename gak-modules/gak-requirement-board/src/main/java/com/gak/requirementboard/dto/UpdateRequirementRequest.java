@@ -4,6 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 
 /**
  * 编辑需求内容请求。
@@ -32,6 +33,16 @@ public class UpdateRequirementRequest {
     @NotNull(message = "version 不能为空")
     @Positive(message = "version 必须大于 0")
     private Long version;
+
+    private List<@Positive Long> attachmentIds;
+
+    public List<Long> getAttachmentIds() {
+        return attachmentIds;
+    }
+
+    public void setAttachmentIds(List<Long> attachmentIds) {
+        this.attachmentIds = attachmentIds;
+    }
 
     public String getAppCode() {
         return appCode;
