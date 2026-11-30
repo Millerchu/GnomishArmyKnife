@@ -66,11 +66,14 @@ public class AuthService {
         String username = normalizeUsername(request.getUsername());
         ensureUsernameUnique(username, null);
 
-        String password = UserValidationSupport.resolvePassword(
-                request.getInitialPassword(),
-                request.getPassword(),
-                true
-        );
+        // 局域网 HTTP 下注册口令与登录一样走 RSA 加密，避免明文传输。
+        String password = StringUtils.hasText(request.getEncryptedPassword())
+                ? passwordCryptoService.decrypt(request.getEncryptedPassword())
+                : UserValidationSupport.resolvePassword(
+                        request.getInitialPassword(),
+                        request.getPassword(),
+                        true
+                );
         UserValidationSupport.validatePasswordLength(password);
 
         String roleCode = resolveRegisterRoleCode(request.getRoleCode());

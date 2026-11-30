@@ -14,6 +14,7 @@ import com.gak.passwordmemo.vo.PasswordMemoDetailVO;
 import com.gak.passwordmemo.vo.VerifyAccessResponse;
 import com.gak.user.domain.user.User;
 import com.gak.user.mapper.user.UserMapper;
+import com.gak.user.service.user.PasswordCryptoService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -55,6 +56,9 @@ class PasswordMemoServiceTest {
 
     @Mock
     private DataDictionaryUsageSupport dataDictionaryUsageSupport;
+
+    @Mock
+    private PasswordCryptoService passwordCryptoService;
 
     @InjectMocks
     private PasswordMemoService passwordMemoService;
@@ -113,6 +117,29 @@ class PasswordMemoServiceTest {
 
         VerifyAccessRequest request = new VerifyAccessRequest();
         request.setLoginPassword("current-login-password");
+        VerifyAccessResponse response = passwordMemoService.verifyAccess(1L, 12L, request, "127.0.0.1");
+
+        assertEquals("third-party-password", response.password());
+    }
+
+    @Test
+    void verifyAccessShouldDecryptEncryptedLoginPassword() {
+        User user = enabledUser(1L);
+        user.setPasswordHash("encoded");
+        when(userMapper.selectById(1L)).thenReturn(user);
+
+        PasswordMemo memo = new PasswordMemo();
+        memo.setId(12L);
+        memo.setOwnerUserId(1L);
+        memo.setPasswordCiphertext("ciphertext");
+        memo.setPasswordNonce("nonce");
+        when(passwordMemoMapper.selectOne(any())).thenReturn(memo);
+        when(passwordCryptoService.decrypt("enc-login")).thenReturn("current-login-password");
+        when(passwordEncoder.matches("current-login-password", "encoded")).thenReturn(true);
+        when(passwordMemoCryptoService.decrypt(1L, 12L, "ciphertext", "nonce")).thenReturn("third-party-password");
+
+        VerifyAccessRequest request = new VerifyAccessRequest();
+        request.setEncryptedLoginPassword("enc-login");
         VerifyAccessResponse response = passwordMemoService.verifyAccess(1L, 12L, request, "127.0.0.1");
 
         assertEquals("third-party-password", response.password());

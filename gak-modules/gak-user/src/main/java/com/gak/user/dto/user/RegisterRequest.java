@@ -19,6 +19,10 @@ public class RegisterRequest {
     @Size(max = 100, message = "initialPassword 长度不能超过 100")
     private String initialPassword;
 
+    // 与登录一致，使用 /auth/password-public-key 公钥加密后的口令，优先于明文字段。
+    @Size(max = 512, message = "encryptedPassword 长度不能超过 512")
+    private String encryptedPassword;
+
     @Size(max = 100, message = "displayName 长度不能超过 100")
     private String displayName;
 
@@ -59,6 +63,14 @@ public class RegisterRequest {
 
     public void setInitialPassword(String initialPassword) {
         this.initialPassword = initialPassword;
+    }
+
+    public String getEncryptedPassword() {
+        return encryptedPassword;
+    }
+
+    public void setEncryptedPassword(String encryptedPassword) {
+        this.encryptedPassword = encryptedPassword;
     }
 
     public String getDisplayName() {

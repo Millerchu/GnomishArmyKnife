@@ -25,6 +25,7 @@ import com.gak.passwordmemo.vo.VerifyAccessResponse;
 import com.gak.user.constant.UserSecurityConstants;
 import com.gak.user.domain.user.User;
 import com.gak.user.mapper.user.UserMapper;
+import com.gak.user.service.user.PasswordCryptoService;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -57,19 +58,22 @@ public class PasswordMemoService {
     private final AttemptLimiter verificationAttempts = new AttemptLimiter(8, Duration.ofMinutes(10));
     private final PasswordEncoder passwordEncoder;
     private final DataDictionaryUsageSupport dataDictionaryUsageSupport;
+    private final PasswordCryptoService passwordCryptoService;
 
     public PasswordMemoService(PasswordMemoMapper passwordMemoMapper,
                                PasswordMemoHistoryMapper passwordMemoHistoryMapper,
                                PasswordMemoCryptoService passwordMemoCryptoService,
                                UserMapper userMapper,
                                PasswordEncoder passwordEncoder,
-                               DataDictionaryUsageSupport dataDictionaryUsageSupport) {
+                               DataDictionaryUsageSupport dataDictionaryUsageSupport,
+                               PasswordCryptoService passwordCryptoService) {
         this.passwordMemoMapper = passwordMemoMapper;
         this.passwordMemoHistoryMapper = passwordMemoHistoryMapper;
         this.passwordMemoCryptoService = passwordMemoCryptoService;
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
         this.dataDictionaryUsageSupport = dataDictionaryUsageSupport;
+        this.passwordCryptoService = passwordCryptoService;
     }
 
     public PagedResult<PasswordMemoListItemVO> page(Long currentUserId, PasswordMemoQueryRequest request) {
@@ -261,7 +265,11 @@ public class PasswordMemoService {
         User currentUser = ensureCurrentUserExists(currentUserId);
         PasswordMemo memo = getOwnedMemoOrThrow(currentUserId, id);
         verificationAttempts.acquire(currentUserId.toString());
-        if (!passwordEncoder.matches(request.getLoginPassword(), currentUser.getPasswordHash())) {
+        // 登录口令优先按 RSA 密文解密，明文仅兼容旧客户端。
+        String loginPassword = StringUtils.hasText(request.getEncryptedLoginPassword())
+                ? passwordCryptoService.decrypt(request.getEncryptedLoginPassword())
+                : request.getLoginPassword();
+        if (!StringUtils.hasText(loginPassword) || !passwordEncoder.matches(loginPassword, currentUser.getPasswordHash())) {
             throw new BusinessException("LOGIN_PASSWORD_INVALID", "当前用户密码错误");
         }
         String password = passwordMemoCryptoService.decrypt(

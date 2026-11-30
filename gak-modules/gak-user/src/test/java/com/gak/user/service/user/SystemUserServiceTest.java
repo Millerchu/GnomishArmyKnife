@@ -7,8 +7,10 @@ import com.gak.user.dto.user.CreateUserRequest;
 import com.gak.user.dto.user.ResetPasswordRequest;
 import com.gak.user.dto.user.UpdateUserRequest;
 import com.gak.user.dto.user.UpdateUserStatusRequest;
+import com.gak.user.dto.user.UpdateMyProfileRequest;
 import com.gak.user.dto.user.UserQueryRequest;
 import com.gak.user.mapper.user.UserMapper;
+import com.gak.user.vo.user.UserProfileVO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -86,6 +88,35 @@ class SystemUserServiceTest {
         ResponseStatusException exception = assertThrows(ResponseStatusException.class,
                 () -> systemUserService.page(2L, new UserQueryRequest()));
         assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatusCode());
+    }
+
+    @Test
+    void normalUserShouldReadAndUpdateOwnProfileWithoutAdminRole() {
+        User normal = buildUser(10L, "normal", "USER", true, "ENABLED");
+        when(userMapper.selectById(10L)).thenReturn(normal);
+
+        UserProfileVO profile = systemUserService.getMyProfile(10L);
+        assertEquals("normal", profile.getUsername());
+
+        UpdateMyProfileRequest request = new UpdateMyProfileRequest();
+        request.setDisplayName("普通用户");
+        request.setPhone("13800000000");
+        UserProfileVO updated = systemUserService.updateMyProfile(10L, request);
+        assertEquals("普通用户", updated.getDisplayName());
+        assertEquals("13800000000", updated.getPhone());
+        assertEquals("USER", updated.getRoleCode());
+        verify(userMapper).updateById(normal);
+        verify(tokenService, never()).revokeByUserId(any());
+    }
+
+    @Test
+    void blankDisplayNameShouldFallbackToUsernameInMyProfile() {
+        User normal = buildUser(10L, "normal", "USER", true, "ENABLED");
+        when(userMapper.selectById(10L)).thenReturn(normal);
+
+        UpdateMyProfileRequest request = new UpdateMyProfileRequest();
+        request.setDisplayName("   ");
+        assertEquals("normal", systemUserService.updateMyProfile(10L, request).getDisplayName());
     }
 
     @Test

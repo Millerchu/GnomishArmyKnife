@@ -10,6 +10,7 @@ import com.gak.user.dto.user.CreateUserRequest;
 import com.gak.user.dto.user.ResetPasswordRequest;
 import com.gak.user.dto.user.UpdateUserRequest;
 import com.gak.user.dto.user.UpdateUserStatusRequest;
+import com.gak.user.dto.user.UpdateMyProfileRequest;
 import com.gak.user.dto.user.UserQueryRequest;
 import com.gak.user.mapper.user.UserMapper;
 import com.gak.user.service.user.UserValidationSupport.StatusEnabledPair;
@@ -202,14 +203,35 @@ public class SystemUserService {
         tokenService.revokeByUserId(id);
     }
 
-    private User requireAdminOperator(Long currentUserId) {
+    // 个人中心自助读写：任何已登录且启用的用户都可访问，不要求管理员，也不能改动角色、状态与用户名。
+    public UserProfileVO getMyProfile(Long currentUserId) {
+        return toUserProfile(requireEnabledAccount(currentUserId));
+    }
+
+    @Transactional
+    public UserProfileVO updateMyProfile(Long currentUserId, UpdateMyProfileRequest request) {
+        User current = requireEnabledAccount(currentUserId);
+        current.setDisplayName(resolveDisplayName(request.getDisplayName(), current.getUsername()));
+        current.setPhone(UserValidationSupport.trimToNull(request.getPhone()));
+        current.setEmail(UserValidationSupport.trimToNull(request.getEmail()));
+        current.setUpdatedAt(LocalDateTime.now());
+        userMapper.updateById(current);
+        return toUserProfile(current);
+    }
+
+    private User requireEnabledAccount(Long currentUserId) {
         if (currentUserId == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "未登录或登录已过期");
         }
-        User operator = userMapper.selectById(currentUserId);
-        if (operator == null || !isAccountEnabled(operator)) {
+        User current = userMapper.selectById(currentUserId);
+        if (current == null || !isAccountEnabled(current)) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户已失效，请重新登录");
         }
+        return current;
+    }
+
+    private User requireAdminOperator(Long currentUserId) {
+        User operator = requireEnabledAccount(currentUserId);
         if (!UserSecurityConstants.ADMIN_ROLE_CODE.equalsIgnoreCase(resolveCurrentRoleCode(operator))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅管理员可执行用户管理操作");
         }

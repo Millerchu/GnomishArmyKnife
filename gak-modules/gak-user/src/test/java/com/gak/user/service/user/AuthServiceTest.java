@@ -83,6 +83,26 @@ class AuthServiceTest {
     }
 
     @Test
+    void registerShouldPreferEncryptedPassword() {
+        RegisterRequest request = new RegisterRequest();
+        request.setUsername("lisi");
+        request.setEncryptedPassword("enc-register");
+        when(userMapper.selectCount(any())).thenReturn(0L);
+        when(passwordCryptoService.decrypt("enc-register")).thenReturn("Abc123!");
+        when(passwordEncoder.encode("Abc123!")).thenReturn("ENCODED_FROM_CIPHER");
+        when(dataDictionaryUsageSupport.normalizeValueByUsage("APP_USER_AUTH", "AUTH_REGISTER", "roleCode", null, false))
+                .thenReturn(null);
+        when(dataDictionaryUsageSupport.normalizeValueByUsage("APP_USER_AUTH", "AUTH_REGISTER", "status", null, false))
+                .thenReturn(null);
+
+        authService.register(request);
+
+        ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
+        verify(userMapper).insert(captor.capture());
+        assertEquals("ENCODED_FROM_CIPHER", captor.getValue().getPasswordHash());
+    }
+
+    @Test
     void registerShouldRejectMismatchedPasswordFields() {
         RegisterRequest request = new RegisterRequest();
         request.setUsername("zhangsan");
