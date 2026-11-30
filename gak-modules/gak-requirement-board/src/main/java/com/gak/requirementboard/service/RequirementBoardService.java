@@ -502,7 +502,7 @@ public class RequirementBoardService {
     }
 
     /**
-     * 系统菜单不进入应用管理目录，但用户仍需要把反馈精确关联到这些功能。
+     * 补充应用管理目录之外的系统功能和反馈分类。
      */
     private static Map<String, String> buildSystemApplications() {
         Map<String, String> systemApps = new LinkedHashMap<>();
@@ -513,6 +513,10 @@ public class RequirementBoardService {
         systemApps.put("APP_DATA_DICTIONARY", "数据字典");
         systemApps.put("APP_USER_BOARD", "用户看板");
         systemApps.put("APP_NEW_APPLICATION", "新应用");
+        systemApps.put("APP_OTHER", "其他");
+        systemApps.put("APP_GENERAL", "通用");
+        systemApps.put("APP_SYSTEM", "系统");
+        systemApps.put("APP_WORKBENCH", "工作台");
         return Collections.unmodifiableMap(systemApps);
     }
 }

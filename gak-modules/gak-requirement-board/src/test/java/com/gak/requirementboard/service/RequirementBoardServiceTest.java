@@ -25,6 +25,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -213,8 +215,15 @@ class RequirementBoardServiceTest {
         verify(requirementMapper, never()).insert(any(Requirement.class));
     }
 
-    @Test
-    void createShouldAllowFixedSystemApplication() {
+    @ParameterizedTest
+    @CsvSource({
+            "APP_USER_BOARD, 用户看板",
+            "APP_OTHER, 其他",
+            "APP_GENERAL, 通用",
+            "APP_SYSTEM, 系统",
+            "APP_WORKBENCH, 工作台"
+    })
+    void createShouldAllowFixedSystemApplication(String appCode, String appName) {
         when(userMapper.selectById(1L)).thenReturn(buildUser(1L, "提交者", "USER"));
         when(userMapper.selectBatchIds(any())).thenReturn(List.of(buildUser(1L, "提交者", "USER")));
         doAnswer(invocation -> {
@@ -224,7 +233,7 @@ class RequirementBoardServiceTest {
         }).when(requirementMapper).insert(any(Requirement.class));
 
         CreateRequirementRequest request = new CreateRequirementRequest();
-        request.setAppCode("APP_USER_BOARD");
+        request.setAppCode(appCode);
         request.setType("REQUIREMENT");
         request.setTitle("优化用户看板");
         request.setPriority("MEDIUM");
@@ -233,8 +242,8 @@ class RequirementBoardServiceTest {
 
         ArgumentCaptor<Requirement> captor = ArgumentCaptor.forClass(Requirement.class);
         verify(requirementMapper).insert(captor.capture());
-        assertEquals("APP_USER_BOARD", captor.getValue().getAppCode());
-        assertEquals("用户看板", captor.getValue().getAppName());
+        assertEquals(appCode, captor.getValue().getAppCode());
+        assertEquals(appName, captor.getValue().getAppName());
         verify(requirementAppMapper, never()).selectEnabledAppByCode(any());
     }
 
@@ -267,11 +276,13 @@ class RequirementBoardServiceTest {
 
         List<RequirementAppOptionVO> apps = requirementBoardService.listApps(1L);
 
-        assertEquals(8, apps.size());
+        assertEquals(12, apps.size());
         assertEquals("用户管理", apps.get(0).getAppName());
         assertEquals("数据字典", apps.get(4).getAppName());
         assertEquals("新应用", apps.get(6).getAppName());
-        assertEquals("待办清单", apps.get(7).getAppName());
+        assertEquals(List.of("其他", "通用", "系统", "工作台"),
+                apps.subList(7, 11).stream().map(RequirementAppOptionVO::getAppName).toList());
+        assertEquals("待办清单", apps.get(11).getAppName());
     }
 
     @Test
