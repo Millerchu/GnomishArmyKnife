@@ -1,0 +1,171 @@
+name: NAS release
+on:
+  schedule:
+    - cron: '17 17 * * *'
+  workflow_dispatch:
+    inputs:
+      reviewed_transition:
+        description: 'Optional reviewed reversible upgrade: previousTag/backendSHA/frontendSHA'
+        required: false
+        type: string
+concurrency:
+  group: nas-production-release
+  cancel-in-progress: false
+permissions:
+  contents: read
+env:
+  WEB_REPO: Millerchu/GnomishArmyKnife-Web
+jobs:
+  resolve:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.plan.outputs.app }}
+      web: ${{ steps.plan.outputs.web }}
+      build_app: ${{ steps.plan.outputs.build_app }}
+      build_web: ${{ steps.plan.outputs.build_web }}
+      app_image: ${{ steps.plan.outputs.app_image }}
+      web_image: ${{ steps.plan.outputs.web_image }}
+      previous: ${{ steps.plan.outputs.previous }}
+      previous_app: ${{ steps.plan.outputs.previous_app }}
+      previous_web: ${{ steps.plan.outputs.previous_web }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FRONTEND_TOKEN: ${{ secrets.NAS_FRONTEND_READ_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          source deploy/nas/scripts/release-api.sh
+          app=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          [[ "$app" == "$GITHUB_SHA" ]] || { echo 'main moved, run again on its current revision'; exit 1; }
+          web=$(GH_TOKEN="$FRONTEND_TOKEN" gh api "repos/$WEB_REPO/commits/main" --jq .sha)
+          previous=$(latest_release)
+          manifest='{}'
+          if [[ -n $previous ]]; then manifest=$(release_manifest "$previous"); fi
+          previous_app=$(jq -r '.backend.sha // empty' <<< "$manifest")
+          previous_web=$(jq -r '.frontend.sha // empty' <<< "$manifest")
+          {
+            echo "app=$app"
+            echo "web=$web"
+            echo "previous=$previous"
+            echo "previous_app=$previous_app"
+            echo "previous_web=$previous_web"
+            echo "build_app=$([[ $previous_app != "$app" ]] && echo true || echo false)"
+            echo "build_web=$([[ $previous_web != "$web" ]] && echo true || echo false)"
+            echo "app_image=$(jq -r '.backend.image // empty' <<< "$manifest")"
+            echo "web_image=$(jq -r '.frontend.image // empty' <<< "$manifest")"
+          } >> "$GITHUB_OUTPUT"
+  backend:
+    needs: resolve
+    if: needs.resolve.outputs.build_app == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: gak
+          POSTGRES_PASSWORD: ci-test
+          POSTGRES_DB: gak_test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.app }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: bash mvnw -B -pl gak-start -am verify
+        env:
+          SPRING_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:5432/gak_test
+          SPRING_DATASOURCE_USERNAME: gak
+          SPRING_DATASOURCE_PASSWORD: ci-test
+          SPRING_SQL_INIT_MODE: always
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-jar
+          path: gak-start/target/gak-start-1.0.0-SNAPSHOT.jar
+          if-no-files-found: error
+  frontend:
+    needs: resolve
+    if: needs.resolve.outputs.build_web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.WEB_REPO }}
+          ref: ${{ needs.resolve.outputs.web }}
+          token: ${{ secrets.NAS_FRONTEND_READ_TOKEN || github.token }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci && npm test && npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: dist/
+          if-no-files-found: error
+  publish:
+    needs: [resolve, backend, frontend]
+    if: >-
+      always() && !cancelled() && needs.resolve.result == 'success' &&
+      (needs.backend.result == 'success' || needs.frontend.result == 'success') &&
+      needs.backend.result != 'failure' && needs.frontend.result != 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+      contents: write
+    env:
+      APP_SHA: ${{ needs.resolve.outputs.app }}
+      WEB_SHA: ${{ needs.resolve.outputs.web }}
+      GAK_APP_IMAGE: ${{ needs.resolve.outputs.app_image }}
+      GAK_WEB_IMAGE: ${{ needs.resolve.outputs.web_image }}
+      PREVIOUS: ${{ needs.resolve.outputs.previous }}
+      PREVIOUS_APP: ${{ needs.resolve.outputs.previous_app }}
+      PREVIOUS_WEB: ${{ needs.resolve.outputs.previous_web }}
+      REVIEWED: ${{ inputs.reviewed_transition }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.APP_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.WEB_REPO }}
+          ref: ${{ env.WEB_SHA }}
+          token: ${{ secrets.NAS_FRONTEND_READ_TOKEN || github.token }}
+          path: frontend
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: needs.resolve.outputs.build_app == 'true'
+        with:
+          name: backend-jar
+          path: gak-start/target
+      - uses: actions/download-artifact@v4
+        if: needs.resolve.outputs.build_web == 'true'
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Push changed images, test the exact pair and publish manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_APP: ${{ needs.resolve.outputs.build_app }}
+          BUILD_WEB: ${{ needs.resolve.outputs.build_web }}
+        run: bash deploy/nas/scripts/publish-release.sh
