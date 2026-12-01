@@ -25,3 +25,8 @@ gak-start/src/main/resources/application.properties
 
 # Workstation-only datasource override
 /config/application-local-private.properties
+
+# NAS release state and private runtime configuration
+/deploy/nas/.nas-release/
+/deploy/nas/.gak-release-lock/
+/deploy/nas/.env

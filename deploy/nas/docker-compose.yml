@@ -1,6 +1,6 @@
 services:
   gak-web:
-    image: gak-web:${IMAGE_TAG:-1.0.0}
+    image: "${GAK_WEB_IMAGE:-gak-web:${WEB_IMAGE_TAG:-${IMAGE_TAG:-1.0.0}}}"
     container_name: gak-web
     restart: unless-stopped
     depends_on:
@@ -14,7 +14,7 @@ services:
       - gak-net
 
   gak-app:
-    image: gak-app:${IMAGE_TAG:-1.0.0}
+    image: "${GAK_APP_IMAGE:-gak-app:${IMAGE_TAG:-1.0.0}}"
     container_name: gak-app
     restart: unless-stopped
     depends_on:

@@ -440,3 +440,36 @@ mv data/postgres data/postgres.bak.$(date +%Y%m%d_%H%M%S)
 ```
 
 这会生成一个全新的数据库目录。旧目录只是改名保留，没有删除。
+
+## 十三、每日 Release 更新
+
+GitHub 从两个 main 锁定提交，按变化运行测试并构建 linux/amd64 镜像。每天北京时间 01:17 检查一次，也可以在后端仓库的 Actions 中手动运行 **NAS release**。成功的版本组合以正式 Release 的 `nas-release.json` 为准。GitHub 的调度时间可能延迟。
+
+### 配置发布权限
+
+- 允许后端 Actions 发布仓库 Release 和写入对应 GHCR 包。前端为私有时，将仅能读取前端仓库 Contents 的 token 存为后端 Actions secret `NAS_FRONTEND_READ_TOKEN`。已有同名 GHCR 包时，检查包对后端仓库的 Actions 访问权限。
+- NAS 以任务账户 `millerchu` 登录 GHCR，私有包使用可读取这两个包的凭据和 `docker login ghcr.io --password-stdin`。私有 Release 的只读 token 保存在部署目录的 `.nas-release/github.token`，目录权限 700、文件权限 600。更新器也支持由任务环境提供 `GH_TOKEN`。
+- 首次手动发布后，在 NAS 用同一账户下载清单并手动拉取其中的两个摘要，记录耗时。后续流水线对可能涉及 SQL、初始化、存储或部署配置的差异留给人工复核。准备发布前已核实**升级和回退均兼容**时，可在手动工作流输入 `reviewed_transition`，格式为 `上一版tag/后端完整SHA/前端完整SHA`。允许自动切换的组合还须通过用上版数据库升级及回退的 CI 探活。
+
+### 首次接管
+
+1. 在维护窗口复核实机项目名、运行版本和挂载。保留旧 Compose、权限为 600 的生产环境文件、当前两个镜像；备份数据库和应用数据到受保护目录，并从一致备份恢复到独立实例抽查记录及附件。归档备份与对应镜像 ID。生产使用 `SPRING_SQL_INIT_MODE=never`，显式 SQL 另行安排。
+2. 将仓库两个 service 的 image 表达式合入**当前实机**的 Compose，把 `release-api.sh`、`release-health.sh`、`update-from-release.sh` 和更新后的 `up.sh` 装入原项目的 scripts 目录，保证更新入口可执行。保留生产 Compose 的其余配置。停用以前构建的单次部署包、直接 Compose up 的任务和 GUI 自动更新。旧上传/部署客户端同步升级，以识别接管锁。
+3. 从原目录执行 `docker compose --env-file .env -f docker-compose.yml config --images`，应仍解析出当前两个本地标签。执行 `./scripts/update-from-release.sh check`，记录候选。核对源码、备份、候选镜像和恢复方式后，运行 `./scripts/update-from-release.sh adopt "$release_tag"`，其中 release_tag 为已检验的具体 tag。若该版本的启动会造成无法随镜像回退的数据变更，先在独立维护窗口完成数据改造和恢复验证。
+4. 检查首页、登录、业务数据、附件及 PostgreSQL 容器启动时间，再执行一次 `apply` 验证幂等。接管期间 `.gak-release-lock/digest-managed` 保持存在，手工启动统一用当前 `scripts/up.sh`。它与更新器读取同一份 `.nas-release/images.env`。在 UGOS 界面操作前也须确认使用相同镜像配置。
+5. 演练通过后用当前账户 `crontab -e` 增补下列条目，保留已有任务。核对系统时区、次日执行记录和 NAS 重启后的实际运行；需要通知时让任务调度器将非零退出状态通知维护者。
+
+```cron
+30 3 * * * /volume1/Projects/GAK-App/scripts/update-from-release.sh apply
+```
+
+### 日常运行与恢复
+
+| 入口或状态 | 操作方式 |
+| --- | --- |
+| `check` | 查询正式 Release，核对当前运行镜像，输出是否需要首次接管或人工兼容性审查。 |
+| `apply` | 对允许的前版执行更新，保留上一组镜像和状态。相同 Release 跳过。日志位于 `.nas-release/logs/`，保留约 30 天。 |
+| `approve TAG` | 只在已确认当前组合和指定目标可以双向切换时使用，例如错过中间版或已修复环境故障；仍按摘要和 revision 校验镜像。 |
+| `rollback` | 恢复上一组镜像并探活，阻止次日再次部署刚撤回的版本。 |
+| `pending.json` 或 `halted` | 切换中断后，下一次 apply 优先恢复上次成功组合并返回非零，供运维复核。恢复失败时保留状态并暂停自动切换，检查日志、原镜像和挂载，修复原因后运行 rollback 重试。 |
+| 退出自动接管 | 停用 cron，确认没有进行中的切换；在维护窗口核对并恢复归档的 Compose、环境文件和镜像组合，再归档受保护的状态目录与接管锁，验证旧发布入口。生产数据库回退需另行确认停写窗口及新增数据的处理。 |

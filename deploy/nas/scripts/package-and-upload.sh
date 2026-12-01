@@ -83,7 +83,7 @@ scp "${SSH_OPTIONS[@]}" -P "${SSH_PORT}" "${DIST_DIR}/gak-images-${IMAGE_TAG}.ta
 scp "${SSH_OPTIONS[@]}" -P "${SSH_PORT}" "${DIST_DIR}/deploy-nas.tar.gz" "${NAS_HOST}:${NAS_SCP_DIR}/"
 
 echo "[5/6] Load image and extract files on NAS ..."
-ssh "${SSH_OPTIONS[@]}" -T -p "${SSH_PORT}" "${NAS_HOST}" "cd '${NAS_SSH_DIR}' && ${REMOTE_DOCKER_CMD} load -i 'gak-images-${IMAGE_TAG}.tar' && tar -xzf deploy-nas.tar.gz && chmod +x scripts/*.sh"
+ssh "${SSH_OPTIONS[@]}" -T -p "${SSH_PORT}" "${NAS_HOST}" "cd '${NAS_SSH_DIR}' && mkdir .gak-release-lock && { trap 'rmdir .gak-release-lock' EXIT; ${REMOTE_DOCKER_CMD} load -i 'gak-images-${IMAGE_TAG}.tar' && tar -xzf deploy-nas.tar.gz && chmod +x scripts/*.sh; }"
 
 echo "[6/6] Done. On NAS run:"
 echo "cd ${NAS_SSH_DIR}"

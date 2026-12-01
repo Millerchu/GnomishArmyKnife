@@ -10,3 +10,8 @@ deploy/nas/dist
 deploy/nas/*.tar
 deploy/nas/*.tar.gz
 .DS_Store
+
+deploy/nas/.nas-release
+deploy/nas/.gak-release-lock
+deploy/nas/.env
+deploy/nas/backup

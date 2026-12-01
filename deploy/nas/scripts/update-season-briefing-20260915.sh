@@ -3,6 +3,8 @@ set -euo pipefail
 
 # 此脚本需在 NAS 通过 sudo 执行，保留旧镜像和配置供回滚。
 cd /volume1/Projects/GAK-App
+mkdir .gak-release-lock || { echo 'Release manager or deployment active'; exit 1; }
+trap 'rmdir .gak-release-lock' EXIT
 RELEASE_IMAGE='gak-app:season-briefing-20260915'
 BACKUP_IMAGE="gak-app:before-season-briefing-$(date +%Y%m%d-%H%M%S)"
 docker image tag "$(docker inspect --format '{{.Image}}' gak-app)" "${BACKUP_IMAGE}"

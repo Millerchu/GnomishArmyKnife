@@ -106,6 +106,8 @@ cat > "${REMOTE_SCRIPT}" << EOF
 set -e
 
 cd "${NAS_SSH_DIR}"
+mkdir .gak-release-lock || { echo "Release manager or deployment active"; exit 1; }
+trap 'rmdir .gak-release-lock' EXIT
 mkdir -p backup
 
 if [ -f .env ]; then
@@ -134,6 +136,11 @@ if grep -q '^IMAGE_TAG=' .env; then
   sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=${IMAGE_TAG}/' .env
 else
   printf '\nIMAGE_TAG=%s\n' '${IMAGE_TAG}' >> .env
+fi
+
+# Existing NAS installations may pin the frontend separately.
+if grep -q '^WEB_IMAGE_TAG=' .env; then
+  sed -i 's/^WEB_IMAGE_TAG=.*/WEB_IMAGE_TAG=${IMAGE_TAG}/' .env
 fi
 
 echo "Start services..."
