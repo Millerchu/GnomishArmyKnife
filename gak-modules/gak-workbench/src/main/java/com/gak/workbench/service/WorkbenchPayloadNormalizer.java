@@ -21,7 +21,8 @@ public class WorkbenchPayloadNormalizer {
     private static final int GRID_ROWS = 48;
     private static final int MAX_DOCK_ITEMS = 100;
     private static final int MAX_DOCK_KEY_LENGTH = 64;
-    private static final Set<String> CARD_IDS = Set.of("todo", "workLog", "bills", "health", "fuel", "knowledge", "aiSubscriptions");
+    private static final Set<String> CARD_IDS = Set.of("todo", "workLog", "bills", "health", "fuel", "knowledge",
+            "aiSubscriptions", "messages");
     private static final Map<String, Dimensions> CARD_SIZES = Map.of(
             "S", new Dimensions(4, 2), "M", new Dimensions(6, 3), "L", new Dimensions(8, 4));
 
@@ -109,7 +110,7 @@ public class WorkbenchPayloadNormalizer {
         if (cards == null) {
             return normalized;
         }
-        require(cards.isArray() && cards.size() <= CARD_IDS.size(), "cards 必须为数组且最多 6 张");
+        require(cards.isArray() && cards.size() <= CARD_IDS.size(), "cards 必须为数组且最多 " + CARD_IDS.size() + " 张");
         Set<String> seen = new HashSet<>();
         for (JsonNode card : cards) {
             require(card.isObject(), "card 必须为对象");

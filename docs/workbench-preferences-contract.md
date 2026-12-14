@@ -97,7 +97,7 @@ GET 和 PUT 开头均检查 token 用户是否仍在数据库中；已删除用�
 - version 必填，非负 JSON 整数，最大 `Long.MAX_VALUE-1`；禁止字符串、小数强制转整数。
 - schemaVersion 必填，只接受 JSON 整数 1。高版本提示更新客户端或升级服务端；本期没有可识别的历史版本，0/负数明确拒绝，纯函数 `upgrade(payload, from)` 保留逐级迁移入口；v1 返回独立副本，不修改原树。读取使用下面的独立宽松入口。
 - payload 必须是对象。缺失 cards 默认 `[]`；缺失 dock 默认 `{ "collapsed":false,"order":[] }`。显式 null 均按错误处理。未知字段丢弃，包括请求中的 userId、user_id、pref_key。
-- cards 最多 6 张；id 只能为 todo/workLog/bills/health/fuel/knowledge，重复拒绝；每张卡的 id/hidden/size/x/y/w/h 必填。hidden 为严格布尔，size 仅 S/M/L；坐标及输入 w/h 为 int 范围内整数。
+- `cards` 最多 8 张，接受 `todo`、`workLog`、`bills`、`health`、`fuel`、`knowledge`、`aiSubscriptions`、`messages`，每个 `id` 只能出现一次。每张卡的 `id`、`hidden`、`size`、`x`、`y`、`w`、`h` 均为必填字段。`hidden` 为布尔值，`size` 接受 `S`、`M`、`L`，坐标和输入尺寸为 int 范围内的整数。
 - w/h 以档位覆盖（S=4×2，M=6×3，L=8×4）；覆盖后校验 x>=0、x+w<=12、y>=0、y+h<=48；不检查卡片之间重叠。
 - dock 可缺省 collapsed/order；存在时 collapsed 必须为布尔、order 为字符串数组。输入 order 最多 100 项；元素 strip 后最多 64 个 UTF-16 单元，去空、去重、保留首次顺序和历史应用键；拒绝 JSONB 无法存储的 NUL/孤立代理字符。
 - 规范化后紧凑 JSON 的 UTF-8 字节数 <=16384，恰好 16384 合法；未知字段不计入。原始请求流 <=65536 字节，在 Jackson 解析前限流，含 Content-Length 缺失或分块请求。

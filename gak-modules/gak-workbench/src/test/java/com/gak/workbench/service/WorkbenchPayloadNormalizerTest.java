@@ -74,11 +74,28 @@ class WorkbenchPayloadNormalizerTest {
     }
 
     @Test
+    void persistsMessagesAlongsideAllExistingCards() throws Exception {
+        ObjectNode payload = json.createObjectNode();
+        var cards = payload.putArray("cards");
+        var template = (ObjectNode) json.readTree(CARD);
+        for (String id : new String[]{"todo", "workLog", "bills", "health", "fuel", "knowledge", "aiSubscriptions"}) {
+            cards.add(template.deepCopy().put("id", id));
+        }
+        cards.add(template.deepCopy().put("id", "messages").put("hidden", true).put("size", "M").put("x", 6).put("y", 6));
+
+        var saved = normalizer.normalize(payload, 1);
+        assertEquals(json.readTree("""
+                {"id":"messages","hidden":true,"size":"M","x":6,"y":6,"w":6,"h":3}
+                """), saved.get("cards").get(7));
+        assertEquals(saved, normalizer.normalizeStored(saved, 1));
+    }
+
+    @Test
     void rejectsDuplicatesExcessCardsAndDockLimits() throws Exception {
         var cards = json.createArrayNode().add(json.readTree(CARD)).add(json.readTree(CARD));
         assertThrows(WorkbenchPreferenceInvalidException.class,
                 () -> normalizer.normalize(json.createObjectNode().set("cards", cards), 1));
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 7; i++) {
             cards.add(json.readTree(CARD));
         }
         assertThrows(WorkbenchPreferenceInvalidException.class,
