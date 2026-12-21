@@ -26,6 +26,8 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
+    @Mock
+    private PasswordRecoveryChallengeService recoveryChallenges;
 
     @Mock
     private UserMapper userMapper;

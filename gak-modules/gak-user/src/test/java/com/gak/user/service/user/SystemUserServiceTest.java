@@ -10,6 +10,7 @@ import com.gak.user.dto.user.UpdateUserStatusRequest;
 import com.gak.user.dto.user.UpdateMyProfileRequest;
 import com.gak.user.dto.user.UserQueryRequest;
 import com.gak.user.mapper.user.UserMapper;
+import com.gak.user.mapper.user.UserRecoveryBindingMapper;
 import com.gak.user.vo.user.UserProfileVO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -41,6 +42,12 @@ class SystemUserServiceTest {
 
     @Mock
     private TokenService tokenService;
+
+    @Mock
+    private UserRecoveryBindingMapper recoveryBindings;
+
+    @Mock
+    private PasswordRecoveryChallengeService recoveryChallenges;
 
     @InjectMocks
     private SystemUserService systemUserService;

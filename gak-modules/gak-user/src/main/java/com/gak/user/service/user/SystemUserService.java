@@ -12,6 +12,8 @@ import com.gak.user.dto.user.UpdateUserRequest;
 import com.gak.user.dto.user.UpdateUserStatusRequest;
 import com.gak.user.dto.user.UpdateMyProfileRequest;
 import com.gak.user.dto.user.UserQueryRequest;
+import com.gak.user.enums.RecoveryChannelType;
+import com.gak.user.mapper.user.UserRecoveryBindingMapper;
 import com.gak.user.mapper.user.UserMapper;
 import com.gak.user.service.user.UserValidationSupport.StatusEnabledPair;
 import com.gak.user.vo.user.UserListItemVO;
@@ -20,6 +22,7 @@ import java.util.Collections;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -41,15 +44,21 @@ public class SystemUserService {
     private final PasswordEncoder passwordEncoder;
     private final DataDictionaryUsageSupport dataDictionaryUsageSupport;
     private final TokenService tokenService;
+    private final UserRecoveryBindingMapper recoveryBindings;
+    private final PasswordRecoveryChallengeService recoveryChallenges;
 
     public SystemUserService(UserMapper userMapper,
                              PasswordEncoder passwordEncoder,
                              DataDictionaryUsageSupport dataDictionaryUsageSupport,
-                             TokenService tokenService) {
+                             TokenService tokenService,
+                             UserRecoveryBindingMapper recoveryBindings,
+                             PasswordRecoveryChallengeService recoveryChallenges) {
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
         this.dataDictionaryUsageSupport = dataDictionaryUsageSupport;
         this.tokenService = tokenService;
+        this.recoveryBindings = recoveryBindings;
+        this.recoveryChallenges = recoveryChallenges;
     }
 
     public PagedResult<UserListItemVO> page(Long currentUserId, UserQueryRequest request) {
@@ -124,6 +133,7 @@ public class SystemUserService {
     @Transactional
     public UserProfileVO update(Long currentUserId, Long id, UpdateUserRequest request) {
         requireAdminOperator(currentUserId);
+        userMapper.lockUser(id);
         User current = getByIdOrThrow(id);
         String previousRoleCode = resolveCurrentRoleCode(current);
         String username = normalizeUsername(request.getUsername());
@@ -140,7 +150,7 @@ public class SystemUserService {
         current.setUsername(username);
         current.setDisplayName(resolveDisplayName(request.getDisplayName(), username));
         current.setPhone(UserValidationSupport.trimToNull(request.getPhone()));
-        current.setEmail(UserValidationSupport.trimToNull(request.getEmail()));
+        updateProfileEmail(current, request.getEmail());
         current.setRoleCode(roleCode);
         current.setStatus(statusEnabledPair.status());
         current.setEnabled(statusEnabledPair.enabled());
@@ -193,6 +203,7 @@ public class SystemUserService {
     @Transactional
     public void resetPassword(Long currentUserId, Long id, ResetPasswordRequest request) {
         requireAdminOperator(currentUserId);
+        userMapper.lockUser(id);
         getByIdOrThrow(id);
         User updatedUser = new User();
         updatedUser.setId(id);
@@ -200,7 +211,8 @@ public class SystemUserService {
         updatedUser.setForceChangePassword(Boolean.TRUE.equals(request.getForceChange()));
         updatedUser.setUpdatedAt(LocalDateTime.now());
         userMapper.updateById(updatedUser);
-        tokenService.revokeByUserId(id);
+        recoveryChallenges.invalidatePending(id, null, null, updatedUser.getUpdatedAt());
+        UserTokenRevocation.schedule(tokenService, id);
     }
 
     // 个人中心自助读写：任何已登录且启用的用户都可访问，不要求管理员，也不能改动角色、状态与用户名。
@@ -210,13 +222,32 @@ public class SystemUserService {
 
     @Transactional
     public UserProfileVO updateMyProfile(Long currentUserId, UpdateMyProfileRequest request) {
+        if (currentUserId != null) {
+            userMapper.lockUser(currentUserId);
+        }
         User current = requireEnabledAccount(currentUserId);
         current.setDisplayName(resolveDisplayName(request.getDisplayName(), current.getUsername()));
         current.setPhone(UserValidationSupport.trimToNull(request.getPhone()));
-        current.setEmail(UserValidationSupport.trimToNull(request.getEmail()));
+        updateProfileEmail(current, request.getEmail());
         current.setUpdatedAt(LocalDateTime.now());
         userMapper.updateById(current);
         return toUserProfile(current);
+    }
+
+    private void updateProfileEmail(User user, String requestedEmail) {
+        String previousEmail = user.getEmail();
+        String nextEmail = UserValidationSupport.trimToNull(requestedEmail);
+        LocalDateTime now = LocalDateTime.now();
+        if (!Objects.equals(UserValidationSupport.normalizeEmail(previousEmail),
+                UserValidationSupport.normalizeEmail(nextEmail))) {
+            recoveryBindings.invalidateEmail(user.getId(), now);
+            recoveryChallenges.invalidatePending(user.getId(), null, RecoveryChannelType.EMAIL, now);
+        }
+        if (nextEmail == null && previousEmail != null) {
+            // updateById 跳过 null，清空资料邮箱时需要显式写入。
+            userMapper.updateEmail(user.getId(), null, now);
+        }
+        user.setEmail(nextEmail);
     }
 
     private User requireEnabledAccount(Long currentUserId) {

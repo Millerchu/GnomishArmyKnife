@@ -11,6 +11,7 @@ import com.gak.user.service.user.LoginCaptchaService;
 import com.gak.user.service.user.PasswordCryptoService;
 import com.gak.user.service.user.SystemUserService;
 import com.gak.user.service.user.TokenService;
+import com.gak.user.support.ClientIpResolver;
 import com.gak.user.vo.user.CaptchaVO;
 import com.gak.user.vo.user.PublicKeyVO;
 import com.gak.user.vo.user.UserLoginVO;
@@ -57,7 +58,7 @@ public class AuthController {
     @GetMapping("/captcha")
     public ResponseEntity<ApiResponse<CaptchaVO>> captcha(HttpSession session, HttpServletRequest request) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(ApiResponse.success(new CaptchaVO(captchaService.issue(session, request.getRemoteAddr()))));
+                .body(ApiResponse.success(new CaptchaVO(captchaService.issue(session, ClientIpResolver.resolve(request)))));
     }
 
     @PublicEndpoint
@@ -76,7 +77,7 @@ public class AuthController {
     @PostMapping("/login")
     public ApiResponse<UserLoginVO> login(@Valid @RequestBody LoginRequest request, HttpSession session,
                                           HttpServletRequest httpRequest) {
-        return ApiResponse.success(authService.login(request, session, httpRequest.getRemoteAddr()));
+        return ApiResponse.success(authService.login(request, session, ClientIpResolver.resolve(httpRequest)));
     }
 
     @PostMapping("/change-password")

@@ -1,6 +1,6 @@
 # 忘记密码与可扩展安全找回渠道设计方案（首期：个人邮箱 SMTP + 站内重置申请兜底）
 
-- **文档状态**：设计已确认，待排期实施（本次仅交付设计文档，未修改代码与数据库）
+- **文档状态**：前后端实现及 NAS 配置已加入工作区，真实邮箱和 NAS 联调待执行。部署参见 [NAS 配置说明](../deploy/nas/README.md#安全邮箱与密码找回)。
 - **编制日期**：2026-12-21
 - **涉及仓库**：后端 `repos/backend`（主模块 `gak-user`，协作契约 `gak-framework` / `gak-message` / `gak-start`）、前端 `repos/frontend`（`Login.vue`、个人资料弹窗、`src/api/auth.js`）
 
@@ -221,7 +221,7 @@ CREATE TABLE IF NOT EXISTS gak_password_reset_challenge (
     id BIGINT PRIMARY KEY,
     user_id BIGINT NOT NULL REFERENCES gak_user (id) ON DELETE CASCADE,
     scene VARCHAR(32) NOT NULL,
-    channel_type VARCHAR(32) NOT NULL,
+    channel_type VARCHAR(32),
     target_identifier VARCHAR(128),
     code_hash VARCHAR(128),
     verify_fail_count INTEGER NOT NULL DEFAULT 0,
@@ -231,7 +231,8 @@ CREATE TABLE IF NOT EXISTS gak_password_reset_challenge (
     expires_at TIMESTAMP NOT NULL,
     used_at TIMESTAMP,
     created_at TIMESTAMP NOT NULL,
-    updated_at TIMESTAMP NOT NULL
+    updated_at TIMESTAMP NOT NULL,
+    CHECK ((scene = 'ADMIN_ASSIST') = (channel_type IS NULL))
 );
 
 -- 支撑按用户+场景查询最新挑战及统计单账号冷却期/当日发信次数
@@ -362,7 +363,7 @@ CREATE INDEX IF NOT EXISTS idx_gak_pwd_challenge_channel_created
 | HTTP 状态码 | 业务 `code` | `message` 示例 | 触发场景 |
 | :---: | :--- | :--- | :--- |
 | `400` | `CAPTCHA_INVALID` | 验证码错误或已过期 | 图形验证码不匹配或超过 180 秒 |
-| `400` | `RECOVERY_CHANNEL_DISABLED` | 当前未启用该找回方式，请向管理员申请重置 | 未开启 SMTP 时强制指定 `EMAIL` 发码 |
+| `400` | `RECOVERY_CHANNEL_DISABLED` | 当前未启用该找回方式，请向管理员申请重置 | 已登录用户请求使用尚未启用的渠道绑定或核验 |
 | `400` | `RECOVERY_TARGET_ALREADY_BOUND` | 该邮箱已被其他账号绑定验证 | 个人中心绑定已被他人 `verified=true` 占用的邮箱 |
 | `400` | `RECOVERY_COOLDOWN_ACTIVE` | 发送过于频繁，请 60 秒后再试 | 同一账号 60 秒内重复请求发码，或 30 分钟内重复发管理员申请 |
 | `400` | `RECOVERY_QUOTA_EXCEEDED` | 今日验证码发送次数已达上限，请明日再试或联系管理员 | 触发单账号日限额（5 次）或全站日熔断（30 次） |
@@ -439,7 +440,7 @@ spring.mail.properties.mail.smtp.writetimeout=8000
 
 - **安全解析策略**（防伪造 Header 绕过限流）：
   1. 检查 `request.getRemoteAddr()`：仅当直连来源属于本机回环（`127.0.0.1` / `::1`）或 RFC1918 局域网/Docker 桥接私网网段（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`）时，才读取代理头；若未来后端直接暴露公网，忽略客户端自造的 `X-Forwarded-For`；
-  2. 优先取 `X-Real-IP`（单值校验合法 IP 格式，截断至 64 字符内），其次取 `X-Forwarded-For` 第一个非空 IP；
+  2. 优先取 `X-Real-IP`（单值校验合法 IP 格式，最多 64 字符），其次校验 `X-Forwarded-For` 的最右项。默认 Nginx 把其直连地址追加在末尾，避免采用请求方预填的条目；
   3. 同步可供 `AuthController` 登录与获取验证码限流复用，消除反代下误伤全局的隐患。
 
 ### 2. 五层防盗刷与防暴力枚举护栏
@@ -484,3 +485,7 @@ spring.mail.properties.mail.smtp.writetimeout=8000
 3. **切片 3（NAS 部署配置与真机联调）**：
    - 更新 `deploy/nas/docker-compose.yml`、`.env.example` 与 `deploy/nas/README.md` 邮箱授权码配置说明；
    - 在配置真实 QQ 邮箱 SMTP 授权码后，实测“绑定 QQ 邮箱 → 微信『QQ 邮箱提醒』弹窗收码 → 重置密码 → 旧会话自动下线 → 新密码登录”以及“未绑邮箱账号发起站内申请 → 管理员实时收到 SSE 通知”全链路闭环。
+
+### 本地找回集成测试
+
+`PasswordRecoveryPostgresTest` 使用模拟邮件发送器和真实 PostgreSQL。启动监听在 `127.0.0.1:55497` 的独立测试 PostgreSQL，创建空库 `gak_recovery_test`，设置 `GAK_RECOVERY_TEST_URL=jdbc:postgresql://127.0.0.1:55497/gak_recovery_test` 后运行 `mvnw -pl gak-modules/gak-user -am test`。测试角色默认为 `gak_recovery_test`，也可用 `GAK_RECOVERY_TEST_USER` 指定无密码的本地测试角色。用例会创建并在结束时移除随机测试 schema。

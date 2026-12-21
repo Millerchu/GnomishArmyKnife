@@ -17,8 +17,6 @@ import jakarta.servlet.http.HttpSession;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Locale;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,19 +44,22 @@ public class AuthService {
     private final PasswordCryptoService passwordCryptoService;
     private final TokenService tokenService;
     private final DataDictionaryUsageSupport dataDictionaryUsageSupport;
+    private final PasswordRecoveryChallengeService recoveryChallenges;
 
     public AuthService(UserMapper userMapper,
                        PasswordEncoder passwordEncoder,
                        PasswordCryptoService passwordCryptoService,
                        TokenService tokenService,
                        DataDictionaryUsageSupport dataDictionaryUsageSupport,
-                       LoginCaptchaService captchaService) {
+                       LoginCaptchaService captchaService,
+                       PasswordRecoveryChallengeService recoveryChallenges) {
         this.captchaService = captchaService;
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
         this.passwordCryptoService = passwordCryptoService;
         this.tokenService = tokenService;
         this.dataDictionaryUsageSupport = dataDictionaryUsageSupport;
+        this.recoveryChallenges = recoveryChallenges;
     }
 
     @Transactional
@@ -145,16 +146,8 @@ public class AuthService {
         updatedUser.setForceChangePassword(false);
         updatedUser.setUpdatedAt(LocalDateTime.now());
         userMapper.updateById(updatedUser);
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    tokenService.revokeByUserId(currentUserId);
-                }
-            });
-        } else {
-            tokenService.revokeByUserId(currentUserId);
-        }
+        recoveryChallenges.invalidatePending(currentUserId, null, null, updatedUser.getUpdatedAt());
+        UserTokenRevocation.schedule(tokenService, currentUserId);
     }
 
     private void ensureUsernameUnique(String username, Long excludeId) {

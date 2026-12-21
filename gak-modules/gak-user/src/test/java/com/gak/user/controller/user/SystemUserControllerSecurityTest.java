@@ -5,6 +5,8 @@ import com.gak.framework.exception.GlobalExceptionHandler;
 import com.gak.framework.exception.SystemExceptionCapture;
 import com.gak.user.domain.user.User;
 import com.gak.user.mapper.user.UserMapper;
+import com.gak.user.mapper.user.UserRecoveryBindingMapper;
+import com.gak.user.service.user.PasswordRecoveryChallengeService;
 import com.gak.user.service.user.SystemUserService;
 import com.gak.user.service.user.TokenService;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,7 +43,8 @@ class SystemUserControllerSecurityTest {
         PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
         DataDictionaryUsageSupport dictionarySupport = mock(DataDictionaryUsageSupport.class);
         tokenService = new TokenService(userMapper, Duration.ofHours(24), Duration.ofHours(2), 100);
-        SystemUserService systemUserService = new SystemUserService(userMapper, passwordEncoder, dictionarySupport, tokenService);
+        SystemUserService systemUserService = new SystemUserService(userMapper, passwordEncoder, dictionarySupport,
+                tokenService, mock(UserRecoveryBindingMapper.class), mock(PasswordRecoveryChallengeService.class));
         SystemUserController controller = new SystemUserController(systemUserService, tokenService);
         GlobalExceptionHandler exceptionHandler = new GlobalExceptionHandler(
                 new StaticListableBeanFactory().getBeanProvider(SystemExceptionCapture.class));

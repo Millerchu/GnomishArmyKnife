@@ -6,9 +6,11 @@ import com.gak.framework.exception.SystemExceptionCapture;
 import com.gak.user.domain.user.User;
 import com.gak.user.dto.user.UpdateMyProfileRequest;
 import com.gak.user.mapper.user.UserMapper;
+import com.gak.user.mapper.user.UserRecoveryBindingMapper;
 import com.gak.user.service.user.AuthService;
 import com.gak.user.service.user.LoginCaptchaService;
 import com.gak.user.service.user.PasswordCryptoService;
+import com.gak.user.service.user.PasswordRecoveryChallengeService;
 import com.gak.user.service.user.SystemUserService;
 import com.gak.user.service.user.TokenService;
 import org.junit.jupiter.api.Test;
@@ -49,7 +51,8 @@ class AuthControllerProfileTest {
         TokenService tokenService = new TokenService(
                 userMapper, Duration.ofHours(24), Duration.ofHours(2), 100);
         SystemUserService systemUserService = new SystemUserService(
-                userMapper, mock(PasswordEncoder.class), mock(DataDictionaryUsageSupport.class), tokenService);
+                userMapper, mock(PasswordEncoder.class), mock(DataDictionaryUsageSupport.class), tokenService,
+                mock(UserRecoveryBindingMapper.class), mock(PasswordRecoveryChallengeService.class));
         AuthController controller = new AuthController(
                 mock(AuthService.class), mock(PasswordCryptoService.class), tokenService, systemUserService,
                 new LoginCaptchaService());

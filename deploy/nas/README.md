@@ -203,6 +203,28 @@ REDIS_PASSWORD=change_me_redis_password
 
 前端 Nginx 已为 `/api/messages/stream` 单独关闭缓冲与缓存，读取超时 90 秒。如果 NAS 外层还有代理，应保留流式转发并使超时长于 20 秒心跳。当前后端 Token 和 SSE 为单实例内存机制，应用重启后需重新登录；启用 Redis profile 不会自动改造这两项能力。
 
+### 安全邮箱与密码找回
+
+默认关闭 SMTP。用户仍可从登录页向其他启用的管理员发送站内密码重置申请。
+
+已有环境使用 `SPRING_SQL_INIT_MODE=never` 时，升级前由库表所有者执行 [找回功能增量 SQL](../../docs/sql/20261221-password-reset-recovery.sql)。如果应用使用独立数据库角色，再用 `psql -v app_role=实际应用角色 -f` 执行 [权限脚本](../../docs/sql/20261221-password-reset-recovery-privileges.sql)。使用 `always` 的环境会在启动时通过 `schema.sql` 创建两张表。
+
+在邮箱服务商的设置中开启 SMTP 并生成授权码，在 NAS 的 `.env` 中填写以下配置。发件账号与邮件发件地址使用同一邮箱。
+
+```dotenv
+GAK_MAIL_ENABLED=true
+GAK_MAIL_FROM_NAME=侏儒军刀
+SPRING_MAIL_HOST=smtp.qq.com
+SPRING_MAIL_PORT=465
+SPRING_MAIL_USERNAME=你的发件邮箱
+SPRING_MAIL_PASSWORD=邮箱服务商生成的授权码
+SPRING_MAIL_SSL_ENABLE=true
+```
+
+使用 163 邮箱时将主机改为 `smtp.163.com`。NAS 需要能出站连接邮箱服务商的 TCP 465 端口。按下节命令重新创建应用容器以加载环境变量，并保持 `APP_BIND=127.0.0.1`，由 Web 反代覆盖真实客户端地址。通过其他反代访问时也应覆盖面向后端的客户端 IP 头。
+
+用户登录后可在个人中心验证安全邮箱，原有资料邮箱需要完成一次验证。部署验收时可依次验证邮件到达、找回后旧会话失效和新密码登录。QQ 邮箱用户已开启微信「QQ 邮箱提醒」时，可同时核对微信提醒。再用一个未绑定安全邮箱的启用账号发起站内申请，并确认其他启用管理员收到通知。若唯一管理员遗忘密码且无法通过邮箱找回，需要通过 NAS 运维途径恢复。
+
 ## 七、常用运维命令
 
 进入 NAS 部署目录：

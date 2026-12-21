@@ -1,6 +1,7 @@
 package com.gak.user.service.user;
 
 import com.gak.framework.exception.BusinessException;
+import java.util.Locale;
 import org.springframework.util.StringUtils;
 
 /**
@@ -43,6 +44,11 @@ final class UserValidationSupport {
             return null;
         }
         return value.trim();
+    }
+
+    static String normalizeEmail(String email) {
+        String target = trimToNull(email);
+        return target == null ? null : target.toLowerCase(Locale.ROOT);
     }
 
     record StatusEnabledPair(String status, boolean enabled) {
